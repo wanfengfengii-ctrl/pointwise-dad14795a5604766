@@ -1,27 +1,18 @@
 """Run a controller port check and provide fault controls for request exercises."""
 
-import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock
 
 from contracts import BusinessError, Unavailable
 from controller_fixture import serve_controller
-from lamp.service import json_server, request_json
+from db_copy import copy_database
+from lamp.http import json_server, request_json
 from tests.support import running
 
-
-def copy_database(source, destination):
-    source = Path(source).resolve()
-    destination = Path(destination).resolve()
-    if destination.exists():
-        raise FileExistsError(destination)
-    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original:
-        with closing(sqlite3.connect(destination)) as copy:
-            original.backup(copy)
+__all__ = ['copy_database', 'ControllerLink', 'ControllerPortCheck']
 
 
 class ControllerLink:

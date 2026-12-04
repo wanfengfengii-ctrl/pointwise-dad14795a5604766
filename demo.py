@@ -1,7 +1,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from lamp.service import request_json, serve_lamp
+from lamp.http import request_json
+from lamp.service import serve_lamp
 from recipes.service import serve_desk
 from tests.support import amend_body, flash_body, handoff_body, issue_body, running, sample, scenario
 

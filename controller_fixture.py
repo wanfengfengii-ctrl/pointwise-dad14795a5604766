@@ -5,7 +5,7 @@ import json
 from contextlib import closing
 
 from contracts import BusinessError, connect, dose_pair, dump, identifier, object_value, transaction
-from lamp.service import json_server
+from lamp.http import json_server
 
 
 def initialize(db):

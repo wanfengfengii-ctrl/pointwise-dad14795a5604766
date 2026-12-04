@@ -5,7 +5,7 @@ from calibration.catalog import ProofCatalog
 from contracts import BusinessError, connect, identifier
 from finish.archive import ArtifactArchive
 from finish.intake import develop_paper
-from lamp.service import json_server, request_json
+from lamp.http import json_server, request_json
 from lamp.view import LampSnapshot
 from paper.issue import issue_paper
 from paper.register import PaperRegister
@@ -19,19 +19,28 @@ class LampClient:
     def __init__(self, origin):
         self.origin = origin
 
-    def confirm_mount(self, mount, recipe):
-        return request_json(self.origin, '/mount', {'mount': mount.as_payload(), 'recipe': recipe})
+    def confirm_mount(self, mount, recipe, controller_id=None):
+        body = {'mount': mount.as_payload(), 'recipe': recipe}
+        if controller_id is not None:
+            body['controller_id'] = controller_id
+        return request_json(self.origin, '/mount', body)
 
     def submit_amendment(self, request):
         return request_json(self.origin, '/activate', request)
 
-    def lookup_outcome(self, kind, operation_id):
-        response = request_json(self.origin, '/outcome', {'kind': kind, 'operation_id': operation_id})
+    def lookup_outcome(self, kind, operation_id, mount=None):
+        body = {'kind': kind, 'operation_id': operation_id}
+        if mount is not None:
+            body['mount'] = mount
+        response = request_json(self.origin, '/outcome', body)
         return response['outcome']
 
     def read_snapshot(self, paper_id):
         response = request_json(self.origin, '/snapshot', {'paper_id': paper_id})
         return LampSnapshot.from_payload(response)
+
+    def seal(self, mount):
+        return request_json(self.origin, '/seal', {'mount': mount.as_payload()})
 
 
 class DeskApplication:
@@ -60,6 +69,10 @@ class DeskApplication:
                 return issue_paper(register, store, self.lamp, body)
             amendments = AmendService(store, register, self.lamp)
             if path == '/amend':
+                paper_id = identifier(body.get('paper_id'), 'paper_id')
+                paper = register.get_paper(paper_id)
+                if paper['controller_id'] is not None:
+                    raise BusinessError('trial_amendment_not_allowed')
                 return amendments.submit(AmendRequest.from_payload(body))
             if path == '/status':
                 paper_id = identifier(body.get('paper_id'), 'paper_id')

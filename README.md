@@ -11,12 +11,15 @@ python3 -B check_project.py
 python3 -B demo.py
 ```
 
-演示在临时目录建立两个库，通过实际 HTTP 办理核定、装纸、改方、曝光和交件，然后重开原库复领签件。也可在两个终端用同一组文件重复开班。
+演示在临时目录建立两个库，通过实际 HTTP 办理核定、装纸、改方、曝光和交件，然后重开原库复领签件。也可在两个终端用同一组文件重复开班。试用纸的旧库接替流程见 RECOVERY.md。
 
 ```sh
-python3 -B -m lamp.service --db lamp.sqlite --port 8766
+python3 -B -m lamp.service --db lamp.sqlite --port 8766 --station-id main --controller http://127.0.0.1:8767
 python3 -B -m recipes.service --db desk.sqlite --port 8765 --lamp http://127.0.0.1:8766
+python3 -B controller_fixture.py --db controller.sqlite --port 8767
 ```
+
+`--station-id` 标识执行台（主台与替补台号不同），`--controller` 指向合成灯控器的环回地址；两者均为试用纸所需，普通纸可不配 `--controller`。
 
 接口均使用本机 HTTP POST 和 JSON 对象，配方台默认端口 8765，灯台默认端口 8766。`samples/late-shift.json` 和 `samples/second-batch.json` 可直接提交给配方台 `/proof`。例如在仓库根目录执行以下三次请求。
 
@@ -43,10 +46,10 @@ curl -sS -H 'Content-Type: application/json' -d '{"paper_id":"P","face":"front",
 | --- | --- | --- |
 | `/proof` | `batch_id`、`zero`、`readings`（`left`、`right`）、`masks`（`name`、`increment`） | `qualified`、目标、原读数和带出处的遮片。接受原参复交，已核定批次的输入固定。退回批次可校正后再报。 |
 | `/freeze` | `batch_id` | 该核定批的冻方号、目标和遮片快照。按批次重取为同一配方。 |
-| `/issue` | `recipe_id`、`paper_id`、`face`（`front` 或 `back`）、`load_ref` | `mounted` 或 `mount_pending`，随附原配方和 `mount`。 |
+| `/issue` | `recipe_id`、`paper_id`、`face`（`front` 或 `back`）、`load_ref`，试用纸可附非空 `controller_id` | `mounted` 或 `mount_pending`，随附原配方和 `mount`；试用纸回包带同一 `controller_id`。 |
 | `/amend` | `paper_id`、`operation_id`、`target` 两格数组 | `pending`、`accepted` 或 `rejected`，携原请求值、已查实 `outcome` 和成功 `receipt`。同一纸同一时刻只有一个在办改方。 |
 | `/status` | `paper_id`，可加改方 `operation_id` | 纸件状态、正式 `recipe`、`verified_dose`、`verified_sequence`、改方原结果和已签件号。省略原号时显示最近一次改方。查询会尝试查实在办改方。 |
-| `/develop` | `mount`、`handoff_id` | `signed` 清单及固定首执。未签交时可在补足剂量或核实改方后续办。已签同号同参复领。 |
+| `/develop` | `mount`、`handoff_id` | `signed` 清单及固定首执。未签交时可在补足剂量或核实改方后续办。已签同号同参复领。试用纸须先确认灯控器封止且持有连续实闪，签件另带 `controller_id`、`takeover_id`、`closed_sequence`。 |
 | `/artifact` | `artifact_id` | 已签原件，含首执、实际闪次、剂量及正式配方。 |
 
 `mount` 由 `/issue` 发出，包含 `paper_id`、`mount_id` 和 `face`，后续按返回的对象提交。`recipe` 含 `recipe_id`、`batch_id`、`target`、`masks`、`previous_recipe_id`。成功改方保持原校样与遮片快照，并引用先前的配方号。
@@ -61,5 +64,18 @@ curl -sS -H 'Content-Type: application/json' -d '{"paper_id":"P","face":"front",
 | `/outcome` | `kind`（`amend` 或 `flash`）、`operation_id` | 查得原正式结局时返回 `outcome` 对象，未知时为 `null`。 |
 
 `/mount` 和 `/activate` 由配方台组织调用。闪令与改方各有自己的原号空间。同类原号的已记录结果可按原参复领。同号异参返回 HTTP 409。错误 JSON、缺测和格式错误返回 400，未知档案返回 404，不可达校样目标返回 422，按需读取的服务不可用时返回 503。HTTP 业务错误包含 `error`。闪令和改方的正式业务状态通过响应中的 `state` 和结局字段区分。待核改方的 `outcome` 和 `receipt` 为 `null`。原号查询可以把待核结清，重投同一改方可以在送达前失答后续办。已完成交件结束新改方资格。
+
+## 试用纸的旧库接替
+
+绑定灯控器的试用纸走独立的接替与续闪流程：领纸时附 `controller_id`，替补台从旧库备份开机后调 `/takeover` 接替一次，闪令以灯控器的实闪记录为准，显影前须先封止。接口字段、状态码和现场例子以 RECOVERY.md 为准，其要点如下。
+
+| 灯台路径 | 请求 | 结果 |
+| --- | --- | --- |
+| `/takeover` | `mount`、`controller_id`、`takeover_id` | `state: taken_over`，含执行台 `station_id` 与接替成立时已出光的 `at_sequence`。同号同参重投取固定回包；另号二次接替、串灯控器或封止后接替冲突。 |
+| `/seal` | `mount` | 灯控器封止回包，含 `controller_id`、`takeover_id`（未接替为 `null`）、`closed_sequence`、连续实闪及各闪实际 `station_id`。证据暂缺报 202。 |
+| `/flash`、`/local-flash` | 沿用原字段 | 试用纸回包另带 `controller_id` 和实际出光的 `station_id`；备妥未出光截点存在时其他新闪报 202，被接替台的非备妥新闪报 409。 |
+| `/outcome` | `mount`、`kind: flash`、`operation_id`，或 `kind: takeover` 填接替号 | 已固定的闪令或接替回包；备妥未结闪令报 202，未知号报 404。查号不准备、不出光、不接替。 |
+
+试用纸不办 `/amend`，灯台也不受理该任次的 `/activate`；原纸面、冻方和遮片持续有效。两台对同一笔已做闪令的同参复领回同一份原执，同一笔只实闪一次。普通纸及旧签件的响应、状态码和读回规则不变。
 
 服务只用合成遮片和整数格计量。确定性回归通过本机 HTTP 逐个控制送达顺序，实际重开原 SQLite 文件，使用手算剂量和正式签件断言业务结果。

@@ -4,10 +4,11 @@ from contextlib import contextmanager
 
 
 class BusinessError(Exception):
-    def __init__(self, code, status=409):
+    def __init__(self, code, status=409, extra=None):
         super().__init__(code)
         self.code = code
         self.status = status
+        self.extra = extra
 
 
 class Unavailable(BusinessError):

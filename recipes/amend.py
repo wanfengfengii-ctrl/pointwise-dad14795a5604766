@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from contracts import BusinessError, Unavailable, dose_pair, identifier, transaction
-from recipes.receipt import amendment_result, settle_amendment
+from recipes.receipt import settle_amendment
 
 
 @dataclass(frozen=True, slots=True)

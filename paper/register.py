@@ -15,14 +15,20 @@ class PaperRegister:
             initial_recipe_id TEXT NOT NULL, load_ref TEXT NOT NULL,
             state TEXT NOT NULL, handoff_id TEXT, artifact_id TEXT
         )''')
+        columns = {row['name'] for row in self.db.execute('PRAGMA table_info(papers)')}
+        if 'controller_id' not in columns:
+            self.db.execute('ALTER TABLE papers ADD COLUMN controller_id')
 
     def get_paper(self, paper_id):
         row = self.db.execute('SELECT * FROM papers WHERE paper_id = ?', (paper_id,)).fetchone()
         if row is None:
             raise BusinessError('paper_not_found', 404)
-        return {**dict(row), 'mount': MountIdentity.from_payload(json.loads(row['mount']))}
+        keys = row.keys()
+        paper = {**dict(row), 'mount': MountIdentity.from_payload(json.loads(row['mount']))}
+        paper['controller_id'] = row['controller_id'] if 'controller_id' in keys else None
+        return paper
 
-    def reserve_issue(self, mount, recipe_id, load_ref):
+    def reserve_issue(self, mount, recipe_id, load_ref, controller_id=None):
         exists = self.db.execute('SELECT 1 FROM papers WHERE paper_id = ?',
                                  (mount.paper_id,)).fetchone()
         if exists:
@@ -30,12 +36,15 @@ class PaperRegister:
             if paper['state'] != PaperState.PENDING:
                 raise BusinessError('paper_already_issued')
             if (not matches_mount(paper['mount'], mount) or paper['initial_recipe_id'] != recipe_id
-                    or paper['load_ref'] != load_ref):
+                    or paper['load_ref'] != load_ref
+                    or paper['controller_id'] != controller_id):
                 raise BusinessError('issue_parameters_conflict')
             return False
-        self.db.execute('INSERT INTO papers VALUES (?, ?, ?, ?, ?, NULL, NULL)',
-                        (mount.paper_id, dump(mount.as_payload()), recipe_id, load_ref,
-                         PaperState.PENDING))
+        self.db.execute(
+            'INSERT INTO papers (paper_id, mount, initial_recipe_id, load_ref, state,'
+            ' handoff_id, artifact_id, controller_id) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
+            (mount.paper_id, dump(mount.as_payload()), recipe_id, load_ref,
+             PaperState.PENDING, controller_id))
         return True
 
     def confirm_mount(self, reported):

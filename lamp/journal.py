@@ -24,7 +24,14 @@ class LampJournal:
                 sequence INTEGER NOT NULL, body TEXT NOT NULL,
                 PRIMARY KEY (paper_id, sequence)
             );
+            CREATE TABLE IF NOT EXISTS lamp_takeovers (
+                paper_id TEXT PRIMARY KEY REFERENCES lamp_mounts(paper_id),
+                body TEXT NOT NULL
+            );
         ''')
+        columns = {row['name'] for row in self.db.execute('PRAGMA table_info(lamp_mounts)')}
+        if 'controller_id' not in columns:
+            self.db.execute('ALTER TABLE lamp_mounts ADD COLUMN controller_id')
 
     def unit_of_work(self, *, writing=True):
         return transaction(self.db, writing=writing)
@@ -34,13 +41,18 @@ class LampJournal:
                               (paper_id,)).fetchone()
         if row is None:
             return None
-        return {'mount': MountIdentity.from_payload(json.loads(row['mount'])),
-                'initial_recipe': json.loads(row['initial_recipe']),
-                'recipe': json.loads(row['active_recipe'])}
+        keys = row.keys()
+        state = {'mount': MountIdentity.from_payload(json.loads(row['mount'])),
+                 'initial_recipe': json.loads(row['initial_recipe']),
+                 'recipe': json.loads(row['active_recipe'])}
+        state['controller_id'] = row['controller_id'] if 'controller_id' in keys else None
+        return state
 
-    def record_mount(self, mount, recipe):
-        self.db.execute('INSERT INTO lamp_mounts VALUES (?, ?, ?, ?)',
-                        (mount.paper_id, dump(mount.as_payload()), dump(recipe), dump(recipe)))
+    def record_mount(self, mount, recipe, controller_id=None):
+        self.db.execute(
+            'INSERT INTO lamp_mounts (paper_id, mount, initial_recipe, active_recipe, controller_id)'
+            ' VALUES (?, ?, ?, ?, ?)',
+            (mount.paper_id, dump(mount.as_payload()), dump(recipe), dump(recipe), controller_id))
 
     def set_active_recipe(self, paper_id, recipe):
         self.db.execute('UPDATE lamp_mounts SET active_recipe = ? WHERE paper_id = ?',
@@ -65,3 +77,27 @@ class LampJournal:
         rows = self.db.execute('''SELECT body FROM lamp_flashes
             WHERE paper_id = ? ORDER BY sequence''', (paper_id,))
         return [json.loads(row['body']) for row in rows]
+
+    def get_flash(self, paper_id, sequence):
+        row = self.db.execute('''SELECT body FROM lamp_flashes
+            WHERE paper_id = ? AND sequence = ?''', (paper_id, sequence)).fetchone()
+        return None if row is None else json.loads(row['body'])
+
+    def record_takeover(self, body):
+        self.db.execute('INSERT INTO lamp_takeovers VALUES (?, ?)',
+                        (body['mount']['paper_id'], dump(body)))
+
+    def get_takeover(self, paper_id):
+        row = self.db.execute('SELECT body FROM lamp_takeovers WHERE paper_id = ?',
+                              (paper_id,)).fetchone()
+        if row is None:
+            return None
+        return json.loads(row['body'])
+
+    def get_takeover_by_id(self, takeover_id):
+        row = self.db.execute('SELECT body FROM lamp_takeovers WHERE body LIKE ?',
+                              (f'%"takeover_id":"{takeover_id}"%',)).fetchone()
+        if row is None:
+            return None
+        body = json.loads(row['body'])
+        return body if body['takeover_id'] == takeover_id else None
