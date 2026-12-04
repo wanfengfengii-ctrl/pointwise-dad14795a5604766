@@ -1,0 +1,9 @@
+{
+  "batch_id": "late-shift",
+  "zero": 10,
+  "readings": {"left": 13, "right": 12},
+  "masks": [
+    {"name": "full", "increment": [1, 1]},
+    {"name": "left", "increment": [1, 0]}
+  ]
+}

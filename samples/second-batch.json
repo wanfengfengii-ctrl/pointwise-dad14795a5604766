@@ -1,0 +1,8 @@
+{
+  "batch_id": "second-batch",
+  "zero": 20,
+  "readings": {"left": 22, "right": 22},
+  "masks": [
+    {"name": "full", "increment": [2, 2]}
+  ]
+}
